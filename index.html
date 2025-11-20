@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8" />
+    <title>لعبة جمع الفلوس - حتى 4 لاعبين + ذكاء اصطناعي</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #111;
+            color: #fff;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            aspect-ratio: 3 / 2; /* يحافظ على نسبة 900x600 على الجوال */
+            border: 3px solid #fff;
+            background: #000;
+            overflow: hidden;
+        }
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, #222 0%, #000 60%);
+        }
+
+        /* واجهة النقاط والمعلومات */
+        #ui {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            right: 5px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            z-index: 5;
+            pointer-events: none;
+        }
+        #scores {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 6px;
+            max-width: 55%;
+        }
+        .scoreItem {
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(0,0,0,0.6);
+            white-space: nowrap;
+        }
+        #controlsText {
+            text-align: right;
+            max-width: 45%;
+        }
+        #controlsText small {
+            opacity: .7;
+        }
+
+        /* القوائم */
+        #menuOverlay, #gameOverOverlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            padding: 10px;
+            text-align: center;
+        }
+        .btn {
+            padding: 8px 16px;
+            margin-top: 10px;
+            border: 2px solid #fff;
+            background: #222;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn:hover {
+            background: #444;
+        }
+        label {
+            margin: 5px 0;
+            font-size: 14px;
+        }
+        input[type=number], select {
+            width: 80px;
+            padding: 4px;
+            margin-left: 6px;
+        }
+
+        /* أزرار اللمس للجوال */
+        #touchControls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none; /* نفعل للأزرار نفسها فقط */
+            z-index: 6;
+        }
+        .touchSet {
+            position: absolute;
+            width: 30%;
+            max-width: 260px;
+            aspect-ratio: 4 / 3;
+            opacity: 0.75;
+        }
+        .touchButtons {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        .touchBtn {
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.25);
+            pointer-events: auto;
+            touch-action: none;
+        }
+        .touchBtn:active {
+            background: rgba(255,255,255,0.25);
+        }
+        /* ترتيب أزرار الاتجاهات (صليب) */
+        .btn-up   { left: 35%; top: 2%; }
+        .btn-down { left: 35%; bottom: 2%; }
+        .btn-left { left: 2%;  top: 35%; }
+        .btn-right{ right: 2%; top: 35%; }
+
+        /* أماكن مجموعات اللمس حسب اللاعب */
+        .set-p1 { left: 2%;  bottom: 2%; }
+        .set-p2 { right: 2%; bottom: 2%; }
+        .set-p3 { left: 2%;  top: 18%; }
+        .set-p4 { right: 2%; top: 18%; }
+
+        @media (min-width: 800px) {
+            #controlsText { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+    <!-- واجهة النقاط والمعلومات -->
+    <div id="ui">
+        <div id="scores"></div>
+        <div id="controlsText">
+            <div>التحكم (كمبيوتر):</div>
+            <small>
+                P1: W A S D<br>
+                P2: الأسهم<br>
+                P3: T F G H<br>
+                P4: I J K L
+            </small><br>
+            <small>على الجوال: أزرار لمس لكل لاعب</small>
+        </div>
+    </div>
+
+    <!-- أزرار لمس للجوال -->
+    <div id="touchControls" style="display:none;">
+        <!-- لكل لاعب مجموعة أزرار، نُظهرها حسب عدد اللاعبين -->
+        <div class="touchSet set-p1" data-player="1">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p2" data-player="2">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p3" data-player="3">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p4" data-player="4">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- قائمة البداية -->
+    <div id="menuOverlay">
+        <h3>لعبة جمع الفلوس</h3>
+        <label>
+            عدد اللاعبين (على نفس الجهاز):
+            <input id="playersCountInput" type="number" min="1" max="4" value="2">
+        </label>
+        <label>
+            وضع اللعب:
+            <select id="modeSelect">
+                <option value="local">كلهم لاعبين حقيقيين</option>
+                <option value="ai">لو لاعب واحد فقط: ضد ذكاء اصطناعي</option>
+            </select>
+        </label>
+        <label>
+            مدة الجولة (ثانية):
+            <input id="roundTimeInput" type="number" min="20" max="300" value="60">
+        </label>
+        <button id="startBtn" class="btn">ابدأ اللعب</button>
+        <p style="margin-top:15px; font-size:12px; opacity:0.8;">
+            - حتى 4 لاعبين على نفس الجوال أو الكمبيوتر.<br>
+            - لو اخترت لاعب واحد + وضع الذكاء الاصطناعي، سيلعب ضدك لاعب آلي.<br>
+            - اجمع أكبر عدد من "الفلوس" قبل انتهاء الوقت للفوز.
+        </p>
+    </div>
+
+    <!-- شاشة نهاية الجولة -->
+    <div id="gameOverOverlay" style="display:none;">
+        <h3>انتهت الجولة</h3>
+        <div id="winnerText" style="margin:10px 0;"></div>
+        <button id="restartBtn" class="btn">لعبة جديدة</button>
+    </div>
+</div>
+
+<script>
+/* ---------------- إعداد الكانفس ---------------- */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+
+/* ---------------- عناصر الواجهة ---------------- */
+const menuOverlay = document.getElementById('menuOverlay');
+const gameOverOverlay = document.getElementById('gameOverOverlay');
+const playersCountInput = document.getElementById('playersCountInput');
+const modeSelect = document.getElementById('modeSelect');
+const roundTimeInput = document.getElementById('roundTimeInput');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const scoresDiv = document.getElementById('scores');
+const winnerText = document.getElementById('winnerText');
+const touchControls = document.getElementById('touchControls');
+
+/* ---------------- متغيرات اللعبة ---------------- */
+let players = [];
+let coins = [];
+let keys = {};                    // للكيبورد
+let lastTime = 0;
+let gameRunning = false;
+let roundDuration = 60;
+let roundTimeLeft = 60;
+let coinSpawnTimer = 0;
+let coinSpawnInterval = 900;
+let maxCoinsOnScreen = 10;
+let hasAI = false;
+
+/* إعدادات اللاعبين والعملات */
+const PLAYER_SIZE = 30;
+const PLAYER_SPEED = 220;
+const COIN_SIZE = 18;
+
+const PLAYER_COLORS = ['#ff4444','#44aaff','#44ff44','#ffcc44'];
+
+const PLAYER_CONTROLS = [
+    { up: 'KeyW',      left: 'KeyA',      down: 'KeyS',      right: 'KeyD' },       // P1
+    { up: 'ArrowUp',   left: 'ArrowLeft',down: 'ArrowDown', right: 'ArrowRight' }, // P2
+    { up: 'KeyT',      left: 'KeyF',     down: 'KeyG',      right: 'KeyH' },       // P3
+    { up: 'KeyI',      left: 'KeyJ',     down: 'KeyK',      right: 'KeyL' }        // P4
+];
+
+/* تخزين اتجاه اللمس لكل لاعب */
+let touchDir = {}; // {playerId: {up:bool,down:bool,left:bool,right:bool}}
+
+/* ---------------- دوال مساعدة ---------------- */
+function randRange(min, max) { return Math.random() * (max - min) + min; }
+
+function createPlayer(index) {
+    const margin = 60;
+    const x = randRange(margin, W - margin - PLAYER_SIZE);
+    const y = randRange(margin, H - margin - PLAYER_SIZE);
+    return {
+        id: index + 1,
+        color: PLAYER_COLORS[index],
+        controls: PLAYER_CONTROLS[index],
+        x, y,
+        width: PLAYER_SIZE,
+        height: PLAYER_SIZE,
+        score: 0,
+        isAI: false
+    };
+}
+
+function spawnCoin() {
+    const x = randRange(20, W - 20 - COIN_SIZE);
+    const y = randRange(40, H - 20 - COIN_SIZE);
+    coins.push({
+        x, y,
+        width: COIN_SIZE,
+        height: COIN_SIZE,
+        value: 1 + Math.floor(Math.random() * 3)
+    });
+}
+
+function isColliding(a, b) {
+    return !(
+        a.x + a.width < b.x ||
+        a.x > b.x + b.width ||
+        a.y + a.height < b.y ||
+        a.y > b.y + b.height
+    );
+}
+
+function updateScoresUI() {
+    scoresDiv.innerHTML = '';
+    players.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'scoreItem';
+        div.style.border = `1px solid ${p.color}`;
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        div.textContent = `${label}: ${p.score} فلوس`;
+        scoresDiv.appendChild(div);
+    });
+}
+
+/* ---------------- ذكاء اصطناعي بسيط ---------------- */
+function updateAI(player, dt) {
+    if (coins.length === 0) return {vx:0,vy:0};
+    // إيجاد أقرب عملة
+    let nearest = null;
+    let bestDist = Infinity;
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const dx = cx - (player.x + player.width/2);
+        const dy = cy - (player.y + player.height/2);
+        const dist = dx*dx + dy*dy;
+        if (dist < bestDist) {
+            bestDist = dist;
+            nearest = {dx, dy};
+        }
+    });
+    if (!nearest) return {vx:0,vy:0};
+
+    let vx = nearest.dx;
+    let vy = nearest.dy;
+    const len = Math.sqrt(vx*vx + vy*vy) || 1;
+    vx /= len;
+    vy /= len;
+    return {vx,vy};
+}
+
+/* ---------------- تهيئة اللعبة ---------------- */
+function startGame() {
+    let count = Math.max(1, Math.min(4, parseInt(playersCountInput.value) || 1));
+    const mode = modeSelect.value;
+    hasAI = (count === 1 && mode === 'ai');
+
+    roundDuration = Math.max(20, Math.min(300, parseInt(roundTimeInput.value) || 60));
+    roundTimeLeft = roundDuration;
+
+    players = [];
+    for (let i = 0; i < count; i++) {
+        players.push(createPlayer(i));
+    }
+
+    if (hasAI) {
+        // نضيف لاعب ثاني كذكاء اصطناعي
+        const aiPlayer = createPlayer(1); // سيصبح P2
+        aiPlayer.isAI = true;
+        players.push(aiPlayer);
+    }
+
+    const effectivePlayers = players.length;
+
+    maxCoinsOnScreen = 6 + (effectivePlayers * 3);
+    coinSpawnInterval = 1000 - (effectivePlayers * 120);
+    coinSpawnInterval = Math.max(350, coinSpawnInterval);
+
+    coins = [];
+    for (let i = 0; i < 4 + effectivePlayers; i++) spawnCoin();
+
+    updateScoresUI();
+
+    // إعداد أزرار اللمس
+    setupTouchControls(effectivePlayers);
+
+    gameRunning = true;
+    menuOverlay.style.display = 'none';
+    gameOverOverlay.style.display = 'none';
+    lastTime = performance.now();
+    coinSpawnTimer = 0;
+
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- نهاية اللعبة ---------------- */
+function endGame() {
+    gameRunning = false;
+    let bestScore = -1;
+    let winners = [];
+    players.forEach(p => {
+        if (p.score > bestScore) {
+            bestScore = p.score;
+            winners = [p];
+        } else if (p.score === bestScore) {
+            winners.push(p);
+        }
+    });
+
+    if (winners.length === 1) {
+        const label = winners[0].isAI ? 'الذكاء الاصطناعي' : `اللاعب P${winners[0].id}`;
+        winnerText.textContent = `الفائز هو ${label} بعدد ${winners[0].score} فلوس!`;
+    } else {
+        const names = winners.map(w => w.isAI ? 'AI' : `P${w.id}`).join(' و ');
+        winnerText.textContent = `تعادل بين ${names} بعدد ${bestScore} فلوس لكل واحد!`;
+    }
+
+    gameOverOverlay.style.display = 'flex';
+}
+
+/* ---------------- الحلقة الرئيسية ---------------- */
+function gameLoop(timestamp) {
+    if (!gameRunning) return;
+    const dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    roundTimeLeft -= dt;
+    if (roundTimeLeft <= 0) {
+        roundTimeLeft = 0;
+        drawScene();
+        endGame();
+        return;
+    }
+
+    // تحديث اللاعبين
+    players.forEach(p => {
+        let vx = 0, vy = 0;
+        if (p.isAI) {
+            const dir = updateAI(p, dt);
+            vx = dir.vx;
+            vy = dir.vy;
+        } else {
+            // كيبورد
+            if (p.controls) {
+                if (keys[p.controls.up]) vy -= 1;
+                if (keys[p.controls.down]) vy += 1;
+                if (keys[p.controls.left]) vx -= 1;
+                if (keys[p.controls.right]) vx += 1;
+            }
+            // لمس
+            const td = touchDir[p.id];
+            if (td) {
+                if (td.up) vy -= 1;
+                if (td.down) vy += 1;
+                if (td.left) vx -= 1;
+                if (td.right) vx += 1;
+            }
+            if (vx !== 0 || vy !== 0) {
+                const len = Math.sqrt(vx*vx + vy*vy);
+                vx /= len;
+                vy /= len;
+            }
+        }
+
+        p.x += vx * PLAYER_SPEED * dt;
+        p.y += vy * PLAYER_SPEED * dt;
+
+        if (p.x < 0) p.x = 0;
+        if (p.y < 30) p.y = 30;
+        if (p.x + p.width > W) p.x = W - p.width;
+        if (p.y + p.height > H) p.y = H - p.height;
+    });
+
+    // تصادم مع العملات
+    for (let i = coins.length - 1; i >= 0; i--) {
+        const c = coins[i];
+        for (const p of players) {
+            if (isColliding(p, c)) {
+                p.score += c.value;
+                coins.splice(i, 1);
+                updateScoresUI();
+                break;
+            }
+        }
+    }
+
+    // سباون عملات جديدة
+    coinSpawnTimer += dt * 1000;
+    if (coins.length < maxCoinsOnScreen && coinSpawnTimer >= coinSpawnInterval) {
+        coinSpawnTimer = 0;
+        spawnCoin();
+    }
+
+    drawScene();
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- الرسم ---------------- */
+function drawScene() {
+    ctx.clearRect(0, 0, W, H);
+
+    // لاعبين
+    players.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+
+        ctx.fillStyle = '#fff';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        ctx.fillText(label, p.x + p.width/2, p.y - 2);
+    });
+
+    // عملات
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const r = c.width/2;
+        const grd = ctx.createRadialGradient(cx-r/2, cy-r/2, r/4, cx, cy, r);
+        grd.addColorStop(0, '#ffffaa');
+        grd.addColorStop(1, '#ccaa22');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.value.toString(), cx, cy);
+    });
+
+    // شريط الوقت
+    const barWidth = 250;
+    const barHeight = 16;
+    const x = (W - barWidth) / 2;
+    const y = 5;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeRect(x, y, barWidth, barHeight);
+    const ratio = roundTimeLeft / roundDuration;
+    ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ffc107' : '#f44336';
+    ctx.fillRect(x, y, barWidth * ratio, barHeight);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`الوقت المتبقي: ${Math.ceil(roundTimeLeft)} ثانية`, x + barWidth/2, y + barHeight/2);
+}
+
+/* ---------------- إدخال الكيبورد ---------------- */
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+/* ---------------- أزرار اللمس ---------------- */
+function setupTouchControls(playerCount) {
+    touchDir = {};
+    for (let i = 1; i <= 4; i++) {
+        touchDir[i] = {up:false,down:false,left:false,right:false};
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+    touchControls.style.display = isMobile ? 'block' : 'none';
+
+    // إظهار/إخفاء مجموعات حسب عدد اللاعبين (مع احتساب AI كلاعب)
+    const sets = touchControls.querySelectorAll('.touchSet');
+    sets.forEach(set => {
+        const pid = parseInt(set.getAttribute('data-player'));
+        if (pid <= playerCount && !players[pid-1].isAI) {
+            set.style.display = 'block';
+        } else {
+            set.style.display = 'none';
+        }
+    });
+
+    // تنظيف المستمعات السابقة (ببساطة: نضيف مرة واحدة عند أول تحميل)
+}
+
+/* تحكم اللمس: الضغط يفعّل الاتجاه، الرفع يوقفه */
+function initTouchHandlers() {
+    const buttons = document.querySelectorAll('.touchBtn');
+    buttons.forEach(btn => {
+        const dir = btn.getAttribute('data-dir');
+        const parentSet = btn.closest('.touchSet');
+        const pid = parseInt(parentSet.getAttribute('data-player'));
+
+        function setDir(value) {
+            if (!touchDir[pid]) touchDir[pid] = {up:false,down:false,left:false,right:false};
+            touchDir[pid][dir] = value;
+        }
+
+        ['touchstart','mousedown'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(true);
+            });
+        });
+        ['touchend','touchcancel','mouseup','mouseleave'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(false);
+            });
+        });
+    });
+}
+
+/* ---------------- أزرار القائمة ---------------- */
+startBtn.addEventListener('click', () => startGame());
+restartBtn.addEventListener('click', () => {
+    menuOverlay.style.display = 'flex';
+    gameOverOverlay.style.display = 'none';
+});
+
+/* تهيئة أولية */
+initTouchHandlers();
+drawScene();
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8" />
+    <title>لعبة جمع الفلوس - حتى 4 لاعبين + ذكاء اصطناعي</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #111;
+            color: #fff;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            aspect-ratio: 3 / 2; /* يحافظ على نسبة 900x600 على الجوال */
+            border: 3px solid #fff;
+            background: #000;
+            overflow: hidden;
+        }
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, #222 0%, #000 60%);
+        }
+
+        /* واجهة النقاط والمعلومات */
+        #ui {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            right: 5px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            z-index: 5;
+            pointer-events: none;
+        }
+        #scores {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 6px;
+            max-width: 55%;
+        }
+        .scoreItem {
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(0,0,0,0.6);
+            white-space: nowrap;
+        }
+        #controlsText {
+            text-align: right;
+            max-width: 45%;
+        }
+        #controlsText small {
+            opacity: .7;
+        }
+
+        /* القوائم */
+        #menuOverlay, #gameOverOverlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            padding: 10px;
+            text-align: center;
+        }
+        .btn {
+            padding: 8px 16px;
+            margin-top: 10px;
+            border: 2px solid #fff;
+            background: #222;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn:hover {
+            background: #444;
+        }
+        label {
+            margin: 5px 0;
+            font-size: 14px;
+        }
+        input[type=number], select {
+            width: 80px;
+            padding: 4px;
+            margin-left: 6px;
+        }
+
+        /* أزرار اللمس للجوال */
+        #touchControls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none; /* نفعل للأزرار نفسها فقط */
+            z-index: 6;
+        }
+        .touchSet {
+            position: absolute;
+            width: 30%;
+            max-width: 260px;
+            aspect-ratio: 4 / 3;
+            opacity: 0.75;
+        }
+        .touchButtons {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        .touchBtn {
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.25);
+            pointer-events: auto;
+            touch-action: none;
+        }
+        .touchBtn:active {
+            background: rgba(255,255,255,0.25);
+        }
+        /* ترتيب أزرار الاتجاهات (صليب) */
+        .btn-up   { left: 35%; top: 2%; }
+        .btn-down { left: 35%; bottom: 2%; }
+        .btn-left { left: 2%;  top: 35%; }
+        .btn-right{ right: 2%; top: 35%; }
+
+        /* أماكن مجموعات اللمس حسب اللاعب */
+        .set-p1 { left: 2%;  bottom: 2%; }
+        .set-p2 { right: 2%; bottom: 2%; }
+        .set-p3 { left: 2%;  top: 18%; }
+        .set-p4 { right: 2%; top: 18%; }
+
+        @media (min-width: 800px) {
+            #controlsText { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+    <!-- واجهة النقاط والمعلومات -->
+    <div id="ui">
+        <div id="scores"></div>
+        <div id="controlsText">
+            <div>التحكم (كمبيوتر):</div>
+            <small>
+                P1: W A S D<br>
+                P2: الأسهم<br>
+                P3: T F G H<br>
+                P4: I J K L
+            </small><br>
+            <small>على الجوال: أزرار لمس لكل لاعب</small>
+        </div>
+    </div>
+
+    <!-- أزرار لمس للجوال -->
+    <div id="touchControls" style="display:none;">
+        <!-- لكل لاعب مجموعة أزرار، نُظهرها حسب عدد اللاعبين -->
+        <div class="touchSet set-p1" data-player="1">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p2" data-player="2">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p3" data-player="3">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p4" data-player="4">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- قائمة البداية -->
+    <div id="menuOverlay">
+        <h3>لعبة جمع الفلوس</h3>
+        <label>
+            عدد اللاعبين (على نفس الجهاز):
+            <input id="playersCountInput" type="number" min="1" max="4" value="2">
+        </label>
+        <label>
+            وضع اللعب:
+            <select id="modeSelect">
+                <option value="local">كلهم لاعبين حقيقيين</option>
+                <option value="ai">لو لاعب واحد فقط: ضد ذكاء اصطناعي</option>
+            </select>
+        </label>
+        <label>
+            مدة الجولة (ثانية):
+            <input id="roundTimeInput" type="number" min="20" max="300" value="60">
+        </label>
+        <button id="startBtn" class="btn">ابدأ اللعب</button>
+        <p style="margin-top:15px; font-size:12px; opacity:0.8;">
+            - حتى 4 لاعبين على نفس الجوال أو الكمبيوتر.<br>
+            - لو اخترت لاعب واحد + وضع الذكاء الاصطناعي، سيلعب ضدك لاعب آلي.<br>
+            - اجمع أكبر عدد من "الفلوس" قبل انتهاء الوقت للفوز.
+        </p>
+    </div>
+
+    <!-- شاشة نهاية الجولة -->
+    <div id="gameOverOverlay" style="display:none;">
+        <h3>انتهت الجولة</h3>
+        <div id="winnerText" style="margin:10px 0;"></div>
+        <button id="restartBtn" class="btn">لعبة جديدة</button>
+    </div>
+</div>
+
+<script>
+/* ---------------- إعداد الكانفس ---------------- */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+
+/* ---------------- عناصر الواجهة ---------------- */
+const menuOverlay = document.getElementById('menuOverlay');
+const gameOverOverlay = document.getElementById('gameOverOverlay');
+const playersCountInput = document.getElementById('playersCountInput');
+const modeSelect = document.getElementById('modeSelect');
+const roundTimeInput = document.getElementById('roundTimeInput');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const scoresDiv = document.getElementById('scores');
+const winnerText = document.getElementById('winnerText');
+const touchControls = document.getElementById('touchControls');
+
+/* ---------------- متغيرات اللعبة ---------------- */
+let players = [];
+let coins = [];
+let keys = {};                    // للكيبورد
+let lastTime = 0;
+let gameRunning = false;
+let roundDuration = 60;
+let roundTimeLeft = 60;
+let coinSpawnTimer = 0;
+let coinSpawnInterval = 900;
+let maxCoinsOnScreen = 10;
+let hasAI = false;
+
+/* إعدادات اللاعبين والعملات */
+const PLAYER_SIZE = 30;
+const PLAYER_SPEED = 220;
+const COIN_SIZE = 18;
+
+const PLAYER_COLORS = ['#ff4444','#44aaff','#44ff44','#ffcc44'];
+
+const PLAYER_CONTROLS = [
+    { up: 'KeyW',      left: 'KeyA',      down: 'KeyS',      right: 'KeyD' },       // P1
+    { up: 'ArrowUp',   left: 'ArrowLeft',down: 'ArrowDown', right: 'ArrowRight' }, // P2
+    { up: 'KeyT',      left: 'KeyF',     down: 'KeyG',      right: 'KeyH' },       // P3
+    { up: 'KeyI',      left: 'KeyJ',     down: 'KeyK',      right: 'KeyL' }        // P4
+];
+
+/* تخزين اتجاه اللمس لكل لاعب */
+let touchDir = {}; // {playerId: {up:bool,down:bool,left:bool,right:bool}}
+
+/* ---------------- دوال مساعدة ---------------- */
+function randRange(min, max) { return Math.random() * (max - min) + min; }
+
+function createPlayer(index) {
+    const margin = 60;
+    const x = randRange(margin, W - margin - PLAYER_SIZE);
+    const y = randRange(margin, H - margin - PLAYER_SIZE);
+    return {
+        id: index + 1,
+        color: PLAYER_COLORS[index],
+        controls: PLAYER_CONTROLS[index],
+        x, y,
+        width: PLAYER_SIZE,
+        height: PLAYER_SIZE,
+        score: 0,
+        isAI: false
+    };
+}
+
+function spawnCoin() {
+    const x = randRange(20, W - 20 - COIN_SIZE);
+    const y = randRange(40, H - 20 - COIN_SIZE);
+    coins.push({
+        x, y,
+        width: COIN_SIZE,
+        height: COIN_SIZE,
+        value: 1 + Math.floor(Math.random() * 3)
+    });
+}
+
+function isColliding(a, b) {
+    return !(
+        a.x + a.width < b.x ||
+        a.x > b.x + b.width ||
+        a.y + a.height < b.y ||
+        a.y > b.y + b.height
+    );
+}
+
+function updateScoresUI() {
+    scoresDiv.innerHTML = '';
+    players.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'scoreItem';
+        div.style.border = `1px solid ${p.color}`;
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        div.textContent = `${label}: ${p.score} فلوس`;
+        scoresDiv.appendChild(div);
+    });
+}
+
+/* ---------------- ذكاء اصطناعي بسيط ---------------- */
+function updateAI(player, dt) {
+    if (coins.length === 0) return {vx:0,vy:0};
+    // إيجاد أقرب عملة
+    let nearest = null;
+    let bestDist = Infinity;
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const dx = cx - (player.x + player.width/2);
+        const dy = cy - (player.y + player.height/2);
+        const dist = dx*dx + dy*dy;
+        if (dist < bestDist) {
+            bestDist = dist;
+            nearest = {dx, dy};
+        }
+    });
+    if (!nearest) return {vx:0,vy:0};
+
+    let vx = nearest.dx;
+    let vy = nearest.dy;
+    const len = Math.sqrt(vx*vx + vy*vy) || 1;
+    vx /= len;
+    vy /= len;
+    return {vx,vy};
+}
+
+/* ---------------- تهيئة اللعبة ---------------- */
+function startGame() {
+    let count = Math.max(1, Math.min(4, parseInt(playersCountInput.value) || 1));
+    const mode = modeSelect.value;
+    hasAI = (count === 1 && mode === 'ai');
+
+    roundDuration = Math.max(20, Math.min(300, parseInt(roundTimeInput.value) || 60));
+    roundTimeLeft = roundDuration;
+
+    players = [];
+    for (let i = 0; i < count; i++) {
+        players.push(createPlayer(i));
+    }
+
+    if (hasAI) {
+        // نضيف لاعب ثاني كذكاء اصطناعي
+        const aiPlayer = createPlayer(1); // سيصبح P2
+        aiPlayer.isAI = true;
+        players.push(aiPlayer);
+    }
+
+    const effectivePlayers = players.length;
+
+    maxCoinsOnScreen = 6 + (effectivePlayers * 3);
+    coinSpawnInterval = 1000 - (effectivePlayers * 120);
+    coinSpawnInterval = Math.max(350, coinSpawnInterval);
+
+    coins = [];
+    for (let i = 0; i < 4 + effectivePlayers; i++) spawnCoin();
+
+    updateScoresUI();
+
+    // إعداد أزرار اللمس
+    setupTouchControls(effectivePlayers);
+
+    gameRunning = true;
+    menuOverlay.style.display = 'none';
+    gameOverOverlay.style.display = 'none';
+    lastTime = performance.now();
+    coinSpawnTimer = 0;
+
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- نهاية اللعبة ---------------- */
+function endGame() {
+    gameRunning = false;
+    let bestScore = -1;
+    let winners = [];
+    players.forEach(p => {
+        if (p.score > bestScore) {
+            bestScore = p.score;
+            winners = [p];
+        } else if (p.score === bestScore) {
+            winners.push(p);
+        }
+    });
+
+    if (winners.length === 1) {
+        const label = winners[0].isAI ? 'الذكاء الاصطناعي' : `اللاعب P${winners[0].id}`;
+        winnerText.textContent = `الفائز هو ${label} بعدد ${winners[0].score} فلوس!`;
+    } else {
+        const names = winners.map(w => w.isAI ? 'AI' : `P${w.id}`).join(' و ');
+        winnerText.textContent = `تعادل بين ${names} بعدد ${bestScore} فلوس لكل واحد!`;
+    }
+
+    gameOverOverlay.style.display = 'flex';
+}
+
+/* ---------------- الحلقة الرئيسية ---------------- */
+function gameLoop(timestamp) {
+    if (!gameRunning) return;
+    const dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    roundTimeLeft -= dt;
+    if (roundTimeLeft <= 0) {
+        roundTimeLeft = 0;
+        drawScene();
+        endGame();
+        return;
+    }
+
+    // تحديث اللاعبين
+    players.forEach(p => {
+        let vx = 0, vy = 0;
+        if (p.isAI) {
+            const dir = updateAI(p, dt);
+            vx = dir.vx;
+            vy = dir.vy;
+        } else {
+            // كيبورد
+            if (p.controls) {
+                if (keys[p.controls.up]) vy -= 1;
+                if (keys[p.controls.down]) vy += 1;
+                if (keys[p.controls.left]) vx -= 1;
+                if (keys[p.controls.right]) vx += 1;
+            }
+            // لمس
+            const td = touchDir[p.id];
+            if (td) {
+                if (td.up) vy -= 1;
+                if (td.down) vy += 1;
+                if (td.left) vx -= 1;
+                if (td.right) vx += 1;
+            }
+            if (vx !== 0 || vy !== 0) {
+                const len = Math.sqrt(vx*vx + vy*vy);
+                vx /= len;
+                vy /= len;
+            }
+        }
+
+        p.x += vx * PLAYER_SPEED * dt;
+        p.y += vy * PLAYER_SPEED * dt;
+
+        if (p.x < 0) p.x = 0;
+        if (p.y < 30) p.y = 30;
+        if (p.x + p.width > W) p.x = W - p.width;
+        if (p.y + p.height > H) p.y = H - p.height;
+    });
+
+    // تصادم مع العملات
+    for (let i = coins.length - 1; i >= 0; i--) {
+        const c = coins[i];
+        for (const p of players) {
+            if (isColliding(p, c)) {
+                p.score += c.value;
+                coins.splice(i, 1);
+                updateScoresUI();
+                break;
+            }
+        }
+    }
+
+    // سباون عملات جديدة
+    coinSpawnTimer += dt * 1000;
+    if (coins.length < maxCoinsOnScreen && coinSpawnTimer >= coinSpawnInterval) {
+        coinSpawnTimer = 0;
+        spawnCoin();
+    }
+
+    drawScene();
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- الرسم ---------------- */
+function drawScene() {
+    ctx.clearRect(0, 0, W, H);
+
+    // لاعبين
+    players.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+
+        ctx.fillStyle = '#fff';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        ctx.fillText(label, p.x + p.width/2, p.y - 2);
+    });
+
+    // عملات
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const r = c.width/2;
+        const grd = ctx.createRadialGradient(cx-r/2, cy-r/2, r/4, cx, cy, r);
+        grd.addColorStop(0, '#ffffaa');
+        grd.addColorStop(1, '#ccaa22');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.value.toString(), cx, cy);
+    });
+
+    // شريط الوقت
+    const barWidth = 250;
+    const barHeight = 16;
+    const x = (W - barWidth) / 2;
+    const y = 5;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeRect(x, y, barWidth, barHeight);
+    const ratio = roundTimeLeft / roundDuration;
+    ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ffc107' : '#f44336';
+    ctx.fillRect(x, y, barWidth * ratio, barHeight);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`الوقت المتبقي: ${Math.ceil(roundTimeLeft)} ثانية`, x + barWidth/2, y + barHeight/2);
+}
+
+/* ---------------- إدخال الكيبورد ---------------- */
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+/* ---------------- أزرار اللمس ---------------- */
+function setupTouchControls(playerCount) {
+    touchDir = {};
+    for (let i = 1; i <= 4; i++) {
+        touchDir[i] = {up:false,down:false,left:false,right:false};
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+    touchControls.style.display = isMobile ? 'block' : 'none';
+
+    // إظهار/إخفاء مجموعات حسب عدد اللاعبين (مع احتساب AI كلاعب)
+    const sets = touchControls.querySelectorAll('.touchSet');
+    sets.forEach(set => {
+        const pid = parseInt(set.getAttribute('data-player'));
+        if (pid <= playerCount && !players[pid-1].isAI) {
+            set.style.display = 'block';
+        } else {
+            set.style.display = 'none';
+        }
+    });
+
+    // تنظيف المستمعات السابقة (ببساطة: نضيف مرة واحدة عند أول تحميل)
+}
+
+/* تحكم اللمس: الضغط يفعّل الاتجاه، الرفع يوقفه */
+function initTouchHandlers() {
+    const buttons = document.querySelectorAll('.touchBtn');
+    buttons.forEach(btn => {
+        const dir = btn.getAttribute('data-dir');
+        const parentSet = btn.closest('.touchSet');
+        const pid = parseInt(parentSet.getAttribute('data-player'));
+
+        function setDir(value) {
+            if (!touchDir[pid]) touchDir[pid] = {up:false,down:false,left:false,right:false};
+            touchDir[pid][dir] = value;
+        }
+
+        ['touchstart','mousedown'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(true);
+            });
+        });
+        ['touchend','touchcancel','mouseup','mouseleave'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(false);
+            });
+        });
+    });
+}
+
+/* ---------------- أزرار القائمة ---------------- */
+startBtn.addEventListener('click', () => startGame());
+restartBtn.addEventListener('click', () => {
+    menuOverlay.style.display = 'flex';
+    gameOverOverlay.style.display = 'none';
+});
+
+/* تهيئة أولية */
+initTouchHandlers();
+drawScene();
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8" />
+    <title>لعبة جمع الفلوس - حتى 4 لاعبين + ذكاء اصطناعي</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #111;
+            color: #fff;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            aspect-ratio: 3 / 2; /* يحافظ على نسبة 900x600 على الجوال */
+            border: 3px solid #fff;
+            background: #000;
+            overflow: hidden;
+        }
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, #222 0%, #000 60%);
+        }
+
+        /* واجهة النقاط والمعلومات */
+        #ui {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            right: 5px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            z-index: 5;
+            pointer-events: none;
+        }
+        #scores {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 6px;
+            max-width: 55%;
+        }
+        .scoreItem {
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(0,0,0,0.6);
+            white-space: nowrap;
+        }
+        #controlsText {
+            text-align: right;
+            max-width: 45%;
+        }
+        #controlsText small {
+            opacity: .7;
+        }
+
+        /* القوائم */
+        #menuOverlay, #gameOverOverlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            padding: 10px;
+            text-align: center;
+        }
+        .btn {
+            padding: 8px 16px;
+            margin-top: 10px;
+            border: 2px solid #fff;
+            background: #222;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn:hover {
+            background: #444;
+        }
+        label {
+            margin: 5px 0;
+            font-size: 14px;
+        }
+        input[type=number], select {
+            width: 80px;
+            padding: 4px;
+            margin-left: 6px;
+        }
+
+        /* أزرار اللمس للجوال */
+        #touchControls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none; /* نفعل للأزرار نفسها فقط */
+            z-index: 6;
+        }
+        .touchSet {
+            position: absolute;
+            width: 30%;
+            max-width: 260px;
+            aspect-ratio: 4 / 3;
+            opacity: 0.75;
+        }
+        .touchButtons {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        .touchBtn {
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.25);
+            pointer-events: auto;
+            touch-action: none;
+        }
+        .touchBtn:active {
+            background: rgba(255,255,255,0.25);
+        }
+        /* ترتيب أزرار الاتجاهات (صليب) */
+        .btn-up   { left: 35%; top: 2%; }
+        .btn-down { left: 35%; bottom: 2%; }
+        .btn-left { left: 2%;  top: 35%; }
+        .btn-right{ right: 2%; top: 35%; }
+
+        /* أماكن مجموعات اللمس حسب اللاعب */
+        .set-p1 { left: 2%;  bottom: 2%; }
+        .set-p2 { right: 2%; bottom: 2%; }
+        .set-p3 { left: 2%;  top: 18%; }
+        .set-p4 { right: 2%; top: 18%; }
+
+        @media (min-width: 800px) {
+            #controlsText { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+    <!-- واجهة النقاط والمعلومات -->
+    <div id="ui">
+        <div id="scores"></div>
+        <div id="controlsText">
+            <div>التحكم (كمبيوتر):</div>
+            <small>
+                P1: W A S D<br>
+                P2: الأسهم<br>
+                P3: T F G H<br>
+                P4: I J K L
+            </small><br>
+            <small>على الجوال: أزرار لمس لكل لاعب</small>
+        </div>
+    </div>
+
+    <!-- أزرار لمس للجوال -->
+    <div id="touchControls" style="display:none;">
+        <!-- لكل لاعب مجموعة أزرار، نُظهرها حسب عدد اللاعبين -->
+        <div class="touchSet set-p1" data-player="1">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p2" data-player="2">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p3" data-player="3">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+        <div class="touchSet set-p4" data-player="4">
+            <div class="touchButtons">
+                <div class="touchBtn btn-up"    data-dir="up"></div>
+                <div class="touchBtn btn-down"  data-dir="down"></div>
+                <div class="touchBtn btn-left"  data-dir="left"></div>
+                <div class="touchBtn btn-right" data-dir="right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- قائمة البداية -->
+    <div id="menuOverlay">
+        <h3>لعبة جمع الفلوس</h3>
+        <label>
+            عدد اللاعبين (على نفس الجهاز):
+            <input id="playersCountInput" type="number" min="1" max="4" value="2">
+        </label>
+        <label>
+            وضع اللعب:
+            <select id="modeSelect">
+                <option value="local">كلهم لاعبين حقيقيين</option>
+                <option value="ai">لو لاعب واحد فقط: ضد ذكاء اصطناعي</option>
+            </select>
+        </label>
+        <label>
+            مدة الجولة (ثانية):
+            <input id="roundTimeInput" type="number" min="20" max="300" value="60">
+        </label>
+        <button id="startBtn" class="btn">ابدأ اللعب</button>
+        <p style="margin-top:15px; font-size:12px; opacity:0.8;">
+            - حتى 4 لاعبين على نفس الجوال أو الكمبيوتر.<br>
+            - لو اخترت لاعب واحد + وضع الذكاء الاصطناعي، سيلعب ضدك لاعب آلي.<br>
+            - اجمع أكبر عدد من "الفلوس" قبل انتهاء الوقت للفوز.
+        </p>
+    </div>
+
+    <!-- شاشة نهاية الجولة -->
+    <div id="gameOverOverlay" style="display:none;">
+        <h3>انتهت الجولة</h3>
+        <div id="winnerText" style="margin:10px 0;"></div>
+        <button id="restartBtn" class="btn">لعبة جديدة</button>
+    </div>
+</div>
+
+<script>
+/* ---------------- إعداد الكانفس ---------------- */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+
+/* ---------------- عناصر الواجهة ---------------- */
+const menuOverlay = document.getElementById('menuOverlay');
+const gameOverOverlay = document.getElementById('gameOverOverlay');
+const playersCountInput = document.getElementById('playersCountInput');
+const modeSelect = document.getElementById('modeSelect');
+const roundTimeInput = document.getElementById('roundTimeInput');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const scoresDiv = document.getElementById('scores');
+const winnerText = document.getElementById('winnerText');
+const touchControls = document.getElementById('touchControls');
+
+/* ---------------- متغيرات اللعبة ---------------- */
+let players = [];
+let coins = [];
+let keys = {};                    // للكيبورد
+let lastTime = 0;
+let gameRunning = false;
+let roundDuration = 60;
+let roundTimeLeft = 60;
+let coinSpawnTimer = 0;
+let coinSpawnInterval = 900;
+let maxCoinsOnScreen = 10;
+let hasAI = false;
+
+/* إعدادات اللاعبين والعملات */
+const PLAYER_SIZE = 30;
+const PLAYER_SPEED = 220;
+const COIN_SIZE = 18;
+
+const PLAYER_COLORS = ['#ff4444','#44aaff','#44ff44','#ffcc44'];
+
+const PLAYER_CONTROLS = [
+    { up: 'KeyW',      left: 'KeyA',      down: 'KeyS',      right: 'KeyD' },       // P1
+    { up: 'ArrowUp',   left: 'ArrowLeft',down: 'ArrowDown', right: 'ArrowRight' }, // P2
+    { up: 'KeyT',      left: 'KeyF',     down: 'KeyG',      right: 'KeyH' },       // P3
+    { up: 'KeyI',      left: 'KeyJ',     down: 'KeyK',      right: 'KeyL' }        // P4
+];
+
+/* تخزين اتجاه اللمس لكل لاعب */
+let touchDir = {}; // {playerId: {up:bool,down:bool,left:bool,right:bool}}
+
+/* ---------------- دوال مساعدة ---------------- */
+function randRange(min, max) { return Math.random() * (max - min) + min; }
+
+function createPlayer(index) {
+    const margin = 60;
+    const x = randRange(margin, W - margin - PLAYER_SIZE);
+    const y = randRange(margin, H - margin - PLAYER_SIZE);
+    return {
+        id: index + 1,
+        color: PLAYER_COLORS[index],
+        controls: PLAYER_CONTROLS[index],
+        x, y,
+        width: PLAYER_SIZE,
+        height: PLAYER_SIZE,
+        score: 0,
+        isAI: false
+    };
+}
+
+function spawnCoin() {
+    const x = randRange(20, W - 20 - COIN_SIZE);
+    const y = randRange(40, H - 20 - COIN_SIZE);
+    coins.push({
+        x, y,
+        width: COIN_SIZE,
+        height: COIN_SIZE,
+        value: 1 + Math.floor(Math.random() * 3)
+    });
+}
+
+function isColliding(a, b) {
+    return !(
+        a.x + a.width < b.x ||
+        a.x > b.x + b.width ||
+        a.y + a.height < b.y ||
+        a.y > b.y + b.height
+    );
+}
+
+function updateScoresUI() {
+    scoresDiv.innerHTML = '';
+    players.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'scoreItem';
+        div.style.border = `1px solid ${p.color}`;
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        div.textContent = `${label}: ${p.score} فلوس`;
+        scoresDiv.appendChild(div);
+    });
+}
+
+/* ---------------- ذكاء اصطناعي بسيط ---------------- */
+function updateAI(player, dt) {
+    if (coins.length === 0) return {vx:0,vy:0};
+    // إيجاد أقرب عملة
+    let nearest = null;
+    let bestDist = Infinity;
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const dx = cx - (player.x + player.width/2);
+        const dy = cy - (player.y + player.height/2);
+        const dist = dx*dx + dy*dy;
+        if (dist < bestDist) {
+            bestDist = dist;
+            nearest = {dx, dy};
+        }
+    });
+    if (!nearest) return {vx:0,vy:0};
+
+    let vx = nearest.dx;
+    let vy = nearest.dy;
+    const len = Math.sqrt(vx*vx + vy*vy) || 1;
+    vx /= len;
+    vy /= len;
+    return {vx,vy};
+}
+
+/* ---------------- تهيئة اللعبة ---------------- */
+function startGame() {
+    let count = Math.max(1, Math.min(4, parseInt(playersCountInput.value) || 1));
+    const mode = modeSelect.value;
+    hasAI = (count === 1 && mode === 'ai');
+
+    roundDuration = Math.max(20, Math.min(300, parseInt(roundTimeInput.value) || 60));
+    roundTimeLeft = roundDuration;
+
+    players = [];
+    for (let i = 0; i < count; i++) {
+        players.push(createPlayer(i));
+    }
+
+    if (hasAI) {
+        // نضيف لاعب ثاني كذكاء اصطناعي
+        const aiPlayer = createPlayer(1); // سيصبح P2
+        aiPlayer.isAI = true;
+        players.push(aiPlayer);
+    }
+
+    const effectivePlayers = players.length;
+
+    maxCoinsOnScreen = 6 + (effectivePlayers * 3);
+    coinSpawnInterval = 1000 - (effectivePlayers * 120);
+    coinSpawnInterval = Math.max(350, coinSpawnInterval);
+
+    coins = [];
+    for (let i = 0; i < 4 + effectivePlayers; i++) spawnCoin();
+
+    updateScoresUI();
+
+    // إعداد أزرار اللمس
+    setupTouchControls(effectivePlayers);
+
+    gameRunning = true;
+    menuOverlay.style.display = 'none';
+    gameOverOverlay.style.display = 'none';
+    lastTime = performance.now();
+    coinSpawnTimer = 0;
+
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- نهاية اللعبة ---------------- */
+function endGame() {
+    gameRunning = false;
+    let bestScore = -1;
+    let winners = [];
+    players.forEach(p => {
+        if (p.score > bestScore) {
+            bestScore = p.score;
+            winners = [p];
+        } else if (p.score === bestScore) {
+            winners.push(p);
+        }
+    });
+
+    if (winners.length === 1) {
+        const label = winners[0].isAI ? 'الذكاء الاصطناعي' : `اللاعب P${winners[0].id}`;
+        winnerText.textContent = `الفائز هو ${label} بعدد ${winners[0].score} فلوس!`;
+    } else {
+        const names = winners.map(w => w.isAI ? 'AI' : `P${w.id}`).join(' و ');
+        winnerText.textContent = `تعادل بين ${names} بعدد ${bestScore} فلوس لكل واحد!`;
+    }
+
+    gameOverOverlay.style.display = 'flex';
+}
+
+/* ---------------- الحلقة الرئيسية ---------------- */
+function gameLoop(timestamp) {
+    if (!gameRunning) return;
+    const dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    roundTimeLeft -= dt;
+    if (roundTimeLeft <= 0) {
+        roundTimeLeft = 0;
+        drawScene();
+        endGame();
+        return;
+    }
+
+    // تحديث اللاعبين
+    players.forEach(p => {
+        let vx = 0, vy = 0;
+        if (p.isAI) {
+            const dir = updateAI(p, dt);
+            vx = dir.vx;
+            vy = dir.vy;
+        } else {
+            // كيبورد
+            if (p.controls) {
+                if (keys[p.controls.up]) vy -= 1;
+                if (keys[p.controls.down]) vy += 1;
+                if (keys[p.controls.left]) vx -= 1;
+                if (keys[p.controls.right]) vx += 1;
+            }
+            // لمس
+            const td = touchDir[p.id];
+            if (td) {
+                if (td.up) vy -= 1;
+                if (td.down) vy += 1;
+                if (td.left) vx -= 1;
+                if (td.right) vx += 1;
+            }
+            if (vx !== 0 || vy !== 0) {
+                const len = Math.sqrt(vx*vx + vy*vy);
+                vx /= len;
+                vy /= len;
+            }
+        }
+
+        p.x += vx * PLAYER_SPEED * dt;
+        p.y += vy * PLAYER_SPEED * dt;
+
+        if (p.x < 0) p.x = 0;
+        if (p.y < 30) p.y = 30;
+        if (p.x + p.width > W) p.x = W - p.width;
+        if (p.y + p.height > H) p.y = H - p.height;
+    });
+
+    // تصادم مع العملات
+    for (let i = coins.length - 1; i >= 0; i--) {
+        const c = coins[i];
+        for (const p of players) {
+            if (isColliding(p, c)) {
+                p.score += c.value;
+                coins.splice(i, 1);
+                updateScoresUI();
+                break;
+            }
+        }
+    }
+
+    // سباون عملات جديدة
+    coinSpawnTimer += dt * 1000;
+    if (coins.length < maxCoinsOnScreen && coinSpawnTimer >= coinSpawnInterval) {
+        coinSpawnTimer = 0;
+        spawnCoin();
+    }
+
+    drawScene();
+    requestAnimationFrame(gameLoop);
+}
+
+/* ---------------- الرسم ---------------- */
+function drawScene() {
+    ctx.clearRect(0, 0, W, H);
+
+    // لاعبين
+    players.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+
+        ctx.fillStyle = '#fff';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const label = p.isAI ? 'AI' : `P${p.id}`;
+        ctx.fillText(label, p.x + p.width/2, p.y - 2);
+    });
+
+    // عملات
+    coins.forEach(c => {
+        const cx = c.x + c.width/2;
+        const cy = c.y + c.height/2;
+        const r = c.width/2;
+        const grd = ctx.createRadialGradient(cx-r/2, cy-r/2, r/4, cx, cy, r);
+        grd.addColorStop(0, '#ffffaa');
+        grd.addColorStop(1, '#ccaa22');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.value.toString(), cx, cy);
+    });
+
+    // شريط الوقت
+    const barWidth = 250;
+    const barHeight = 16;
+    const x = (W - barWidth) / 2;
+    const y = 5;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeRect(x, y, barWidth, barHeight);
+    const ratio = roundTimeLeft / roundDuration;
+    ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ffc107' : '#f44336';
+    ctx.fillRect(x, y, barWidth * ratio, barHeight);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`الوقت المتبقي: ${Math.ceil(roundTimeLeft)} ثانية`, x + barWidth/2, y + barHeight/2);
+}
+
+/* ---------------- إدخال الكيبورد ---------------- */
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+/* ---------------- أزرار اللمس ---------------- */
+function setupTouchControls(playerCount) {
+    touchDir = {};
+    for (let i = 1; i <= 4; i++) {
+        touchDir[i] = {up:false,down:false,left:false,right:false};
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+    touchControls.style.display = isMobile ? 'block' : 'none';
+
+    // إظهار/إخفاء مجموعات حسب عدد اللاعبين (مع احتساب AI كلاعب)
+    const sets = touchControls.querySelectorAll('.touchSet');
+    sets.forEach(set => {
+        const pid = parseInt(set.getAttribute('data-player'));
+        if (pid <= playerCount && !players[pid-1].isAI) {
+            set.style.display = 'block';
+        } else {
+            set.style.display = 'none';
+        }
+    });
+
+    // تنظيف المستمعات السابقة (ببساطة: نضيف مرة واحدة عند أول تحميل)
+}
+
+/* تحكم اللمس: الضغط يفعّل الاتجاه، الرفع يوقفه */
+function initTouchHandlers() {
+    const buttons = document.querySelectorAll('.touchBtn');
+    buttons.forEach(btn => {
+        const dir = btn.getAttribute('data-dir');
+        const parentSet = btn.closest('.touchSet');
+        const pid = parseInt(parentSet.getAttribute('data-player'));
+
+        function setDir(value) {
+            if (!touchDir[pid]) touchDir[pid] = {up:false,down:false,left:false,right:false};
+            touchDir[pid][dir] = value;
+        }
+
+        ['touchstart','mousedown'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(true);
+            });
+        });
+        ['touchend','touchcancel','mouseup','mouseleave'].forEach(ev => {
+            btn.addEventListener(ev, e => {
+                e.preventDefault();
+                setDir(false);
+            });
+        });
+    });
+}
+
+/* ---------------- أزرار القائمة ---------------- */
+startBtn.addEventListener('click', () => startGame());
+restartBtn.addEventListener('click', () => {
+    menuOverlay.style.display = 'flex';
+    gameOverOverlay.style.display = 'none';
+});
+
+/* تهيئة أولية */
+initTouchHandlers();
+drawScene();
+</script>
+</body>
+</html>
